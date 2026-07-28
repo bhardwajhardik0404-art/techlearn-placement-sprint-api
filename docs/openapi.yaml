@@ -1,0 +1,376 @@
+openapi: 3.1.0
+info:
+  title: TechLearn Placement Sprint API
+  version: 1.0.0
+  description: Authentication, payment verification, and role-aware resource access for the TechLearn Placement Sprint platform.
+  license:
+    name: Proprietary
+servers:
+  - url: /
+    description: Current host
+security: []
+tags:
+  - name: System
+    description: Service availability
+  - name: Authentication
+    description: User registration and login
+  - name: Payments
+    description: Authenticated payment verification
+  - name: Resources
+    description: Role-aware learning resource access
+paths:
+  /health:
+    get:
+      tags:
+        - System
+      summary: Check service health
+      operationId: getHealth
+      responses:
+        "200":
+          description: Service is available
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+  /api/auth/register:
+    post:
+      tags:
+        - Authentication
+      summary: Register a free user
+      operationId: registerUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AuthRequest"
+      responses:
+        "201":
+          description: User registered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/auth/login:
+    post:
+      tags:
+        - Authentication
+      summary: Authenticate a user
+      operationId: loginUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AuthRequest"
+      responses:
+        "200":
+          description: Authentication succeeded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/payment/verify:
+    post:
+      tags:
+        - Payments
+      summary: Verify an owned payment
+      operationId: verifyPayment
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - paymentReference
+              properties:
+                paymentReference:
+                  type: string
+                  minLength: 8
+                  maxLength: 100
+                  pattern: "^[A-Za-z0-9_-]+$"
+                  examples:
+                    - TL_DEMO_COMPLETED
+      responses:
+        "200":
+          description: Completed payment verified and paid access granted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentVerificationResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          description: Provider has not confirmed the payment
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: No payment is associated with the reference and authenticated user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/resources:
+    get:
+      tags:
+        - Resources
+      summary: List resources available to the current user type
+      operationId: listResources
+      security:
+        - {}
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Accessible resources
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResourcesResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    AuthRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          examples:
+            - candidate@example.com
+        password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 72
+          examples:
+            - StrongPass@123
+    User:
+      type: object
+      required:
+        - id
+        - email
+        - role
+        - paymentStatus
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        role:
+          type: string
+          enum:
+            - free
+            - paid
+        paymentStatus:
+          type: string
+          enum:
+            - unpaid
+            - paid
+    AuthResponse:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          const: true
+        data:
+          type: object
+          required:
+            - user
+            - token
+          properties:
+            user:
+              $ref: "#/components/schemas/User"
+            token:
+              type: string
+    PaymentVerificationResponse:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          const: true
+        data:
+          type: object
+          required:
+            - reference
+            - verificationStatus
+            - paymentStatus
+            - role
+            - verifiedAt
+          properties:
+            reference:
+              type: string
+            verificationStatus:
+              type: string
+              const: verified
+            paymentStatus:
+              type: string
+              const: paid
+            role:
+              type: string
+              const: paid
+            verifiedAt:
+              type: string
+              format: date-time
+    Resource:
+      type: object
+      required:
+        - id
+        - title
+        - description
+        - resourceUrl
+        - accessLevel
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        resourceUrl:
+          type: string
+        accessLevel:
+          type: string
+          enum:
+            - public
+            - free
+            - paid
+    ResourcesResponse:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          const: true
+        data:
+          type: object
+          required:
+            - accessLevel
+            - resources
+          properties:
+            accessLevel:
+              type: string
+              enum:
+                - guest
+                - free
+                - paid
+            resources:
+              type: array
+              items:
+                $ref: "#/components/schemas/Resource"
+    HealthResponse:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          const: true
+        data:
+          type: object
+          required:
+            - status
+          properties:
+            status:
+              type: string
+              const: ok
+    ErrorResponse:
+      type: object
+      required:
+        - success
+        - error
+        - requestId
+      properties:
+        success:
+          type: boolean
+          const: false
+        error:
+          type: object
+          required:
+            - code
+            - message
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            details:
+              type: array
+              items:
+                type: object
+                properties:
+                  field:
+                    type: string
+                  message:
+                    type: string
+        requestId:
+          type: string
+          format: uuid
+  responses:
+    ValidationError:
+      description: Request validation failed
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Unauthorized:
+      description: Authentication is missing, invalid, or expired
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Conflict:
+      description: A unique value is already in use
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    RateLimited:
+      description: Too many requests
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
